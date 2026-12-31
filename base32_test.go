@@ -77,6 +77,47 @@ func TestEncode_LargeBuffer(t *testing.T) {
 	}
 }
 
+func TestEncodedLen(t *testing.T) {
+	enc := NewEncoding()
+	for _, tt := range []struct {
+		n    int
+		want int
+	}{
+		{0, 0},
+		{1, 2},
+		{2, 4},
+		{3, 5},
+		{4, 7},
+		{5, 8},
+		{6, 10},
+		{10, 16},
+		// n*8 overflows int, but the encoded length does not.
+		{maxInt/8 + 1, maxInt/8/5*8 + ((maxInt/8%5+1)*8+4)/5},
+		{maxInt / 8 * 5, maxInt - 7},
+		{maxInt/8*5 + 1, maxInt - 5},
+		{maxInt/8*5 + 4, maxInt},
+	} {
+		if got := enc.EncodedLen(tt.n); got != tt.want {
+			t.Errorf("EncodedLen(%d): got %d, want %d", tt.n, got, tt.want)
+		}
+	}
+}
+
+func TestEncodedLen_Overflow(t *testing.T) {
+	enc := NewEncoding()
+	for _, n := range []int{maxInt/8*5 + 5, maxInt} {
+		func() {
+			defer func() {
+				const want = "encoded length overflows int"
+				if got := recover(); got != want {
+					t.Errorf("EncodedLen(%d): got panic %v, want %q", n, got, want)
+				}
+			}()
+			enc.EncodedLen(n)
+		}()
+	}
+}
+
 func TestAppendEncode(t *testing.T) {
 	enc := NewEncoding()
 	for _, testCase := range testCasesEncode {
@@ -226,6 +267,34 @@ func TestDecode(t *testing.T) {
 		if !bytes.Equal(plain, []byte(testCase.plain)) {
 			t.Errorf("decoded %q, expected %q, actual %q\n",
 				testCase.encoded, testCase.plain, plain)
+		}
+	}
+}
+
+func TestDecodedLen(t *testing.T) {
+	enc := NewEncoding()
+	for _, tt := range []struct {
+		n    int
+		want int
+	}{
+		{0, 0},
+		{1, 0},
+		{2, 1},
+		{3, 1},
+		{4, 2},
+		{5, 3},
+		{6, 3},
+		{7, 4},
+		{8, 5},
+		{10, 6},
+		{16, 10},
+		// n*5 overflows int, but the decoded length does not.
+		{maxInt/5 + 1, (maxInt/5+1)/8*5 + (maxInt/5+1)%8*5/8},
+		{maxInt - 7, maxInt / 8 * 5},
+		{maxInt, maxInt/8*5 + 4},
+	} {
+		if got := enc.DecodedLen(tt.n); got != tt.want {
+			t.Errorf("DecodedLen(%d): got %d, want %d", tt.n, got, tt.want)
 		}
 	}
 }
