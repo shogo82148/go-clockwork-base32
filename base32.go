@@ -345,12 +345,15 @@ type decoder struct {
 	r      io.Reader
 	buf    [1024]byte // leftover input
 	nbuf   int
+	off    int64  // stream offset of buf[0], used for error positions
 	out    []byte // leftover decoded output
 	outbuf [1024 / 8 * 5]byte
 }
 
-func readEncodedData(r io.Reader, buf []byte) (n int, err error) {
-	for n < 1 && err == nil {
+// readEncodedData reads from r into buf until at least min bytes have been
+// read or an error occurs.
+func readEncodedData(r io.Reader, buf []byte, min int) (n int, err error) {
+	for n < min && err == nil {
 		var nn int
 		nn, err = r.Read(buf[n:])
 		n += nn
@@ -383,12 +386,17 @@ func (d *decoder) Read(p []byte) (n int, err error) {
 	if nn > len(d.buf) {
 		nn = len(d.buf)
 	}
-	nn, d.err = readEncodedData(d.r, d.buf[d.nbuf:nn])
+	nn, d.err = readEncodedData(d.r, d.buf[d.nbuf:nn], 8-d.nbuf)
 	d.nbuf += nn
 
 	// Decode chunk into p, or d.out and then p if p is too small.
+	// Only complete 8-byte blocks can be decoded until the end of the input is
+	// reached; the rest is carried over to the next Read.
 	nr := d.nbuf
-	nw := d.enc.DecodedLen(d.nbuf)
+	if d.err != io.EOF {
+		nr -= nr % 8
+	}
+	nw := d.enc.DecodedLen(nr)
 	if nw > len(p) {
 		nw, err = d.enc.decode(d.outbuf[0:], d.buf[0:nr])
 		d.out = d.outbuf[0:nw]
@@ -397,11 +405,12 @@ func (d *decoder) Read(p []byte) (n int, err error) {
 	} else {
 		n, err = d.enc.decode(p, d.buf[0:nr])
 	}
-	d.nbuf -= nr
-
-	for i := 0; i < d.nbuf; i++ {
-		d.buf[i] = d.buf[i+nr]
+	if e, ok := err.(CorruptInputError); ok {
+		// Make the position relative to the beginning of the stream.
+		err = CorruptInputError(d.off + int64(e))
 	}
+	d.nbuf = copy(d.buf[:], d.buf[nr:d.nbuf])
+	d.off += int64(nr)
 
 	if err != nil && (d.err == nil || d.err == io.EOF) {
 		d.err = err
