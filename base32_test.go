@@ -2,9 +2,11 @@ package clockwork
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 type testCase struct {
@@ -308,6 +310,141 @@ func TestDecoder_Buffering(t *testing.T) {
 			t.Errorf("decoded %q, expected %q, actual %q\n",
 				bigtest.encoded, bigtest.plain, buf[0:total])
 		}
+	}
+}
+
+// readerWrappers simulate underlying readers that split the input in various ways.
+var readerWrappers = []struct {
+	name string
+	wrap func(io.Reader) io.Reader
+}{
+	{"Plain", func(r io.Reader) io.Reader { return r }},
+	{"OneByteReader", iotest.OneByteReader},
+	{"HalfReader", iotest.HalfReader},
+	{"DataErrReader", iotest.DataErrReader},
+	{"DataErrReader+OneByteReader", func(r io.Reader) io.Reader {
+		return iotest.DataErrReader(iotest.OneByteReader(r))
+	}},
+	{"DataErrReader+HalfReader", func(r io.Reader) io.Reader {
+		return iotest.DataErrReader(iotest.HalfReader(r))
+	}},
+}
+
+// readAllSize reads r until an error occurs, using a buffer of the given size.
+func readAllSize(r io.Reader, size int) ([]byte, error) {
+	var out []byte
+	buf := make([]byte, size)
+	for {
+		n, err := r.Read(buf)
+		out = append(out, buf[:n]...)
+		if err != nil {
+			return out, err
+		}
+	}
+}
+
+func TestDecoder_ShortReads(t *testing.T) {
+	large := strings.Repeat(bigtest.plain, 100) + "x"
+	testCases := append([]testCase{
+		{large, Base32.EncodeToString([]byte(large))},
+	}, testCasesDecode...)
+
+	for _, w := range readerWrappers {
+		t.Run(w.name, func(t *testing.T) {
+			for _, testCase := range testCases {
+				for _, size := range []int{1, 2, 4, 5, 6, 7, 11, 512, 4096} {
+					r := NewDecoder(Base32, w.wrap(strings.NewReader(testCase.encoded)))
+					got, err := readAllSize(r, size)
+					if err != io.EOF {
+						t.Errorf("size %d: error while decoding %q: %v", size, testCase.encoded, err)
+					}
+					if string(got) != testCase.plain {
+						t.Errorf("size %d: decoded %q, expected %q, actual %q",
+							size, testCase.encoded, testCase.plain, got)
+					}
+				}
+
+				r := NewDecoder(Base32, w.wrap(strings.NewReader(testCase.encoded)))
+				if err := iotest.TestReader(r, []byte(testCase.plain)); err != nil {
+					t.Errorf("decoding %q: %v", testCase.encoded, err)
+				}
+			}
+		})
+	}
+}
+
+// Errors other than io.EOF must be reported after the complete blocks
+// preceding them, and the incomplete block must not be decoded.
+func TestDecoder_ReadError(t *testing.T) {
+	errRead := errors.New("read error")
+	testCases := []struct {
+		encoded string
+		plain   string
+	}{
+		{"", ""},
+		{"CSQPY", ""},
+		{"CSQPYRK1", "fooba"},
+		{"CSQPYRK1E8", "fooba"},
+	}
+	for _, w := range readerWrappers {
+		t.Run(w.name, func(t *testing.T) {
+			for _, testCase := range testCases {
+				for _, size := range []int{1, 5, 7, 512} {
+					r := NewDecoder(Base32, w.wrap(io.MultiReader(
+						strings.NewReader(testCase.encoded),
+						iotest.ErrReader(errRead),
+					)))
+					got, err := readAllSize(r, size)
+					if err != errRead {
+						t.Errorf("size %d: decoding %q: want error %v, got %v", size, testCase.encoded, errRead, err)
+					}
+					if string(got) != testCase.plain {
+						t.Errorf("size %d: decoded %q, expected %q, actual %q",
+							size, testCase.encoded, testCase.plain, got)
+					}
+					// The error is sticky.
+					if n, err := r.Read(make([]byte, size)); n != 0 || err != errRead {
+						t.Errorf("size %d: Read after error = %d, %v, want 0, %v", size, n, err, errRead)
+					}
+				}
+			}
+		})
+	}
+}
+
+// The error position is relative to the beginning of the stream,
+// no matter how the input is split.
+func TestDecoder_CorruptInput(t *testing.T) {
+	testCases := []struct {
+		encoded string
+		plain   string
+		pos     int64
+	}{
+		{"*", "", 0},
+		{"CSQG*", "", 4},
+		{"CSQPYRK*", "", 7},
+		{"CSQPYRK1*", "fooba", 8},
+		{"CSQPYRK1E*", "fooba", 9},
+		{"CSQPYRK1E*QPYRK1", "fooba", 9},
+		{strings.Repeat("CSQPYRK1", 300) + "CS*", strings.Repeat("fooba", 300), 2402},
+	}
+	for _, w := range readerWrappers {
+		t.Run(w.name, func(t *testing.T) {
+			for _, testCase := range testCases {
+				for _, size := range []int{1, 5, 7, 512, 4096} {
+					r := NewDecoder(Base32, w.wrap(strings.NewReader(testCase.encoded)))
+					got, err := readAllSize(r, size)
+					if err != CorruptInputError(testCase.pos) {
+						t.Errorf("size %d: decoding %q: want error %v, got %v",
+							size, testCase.encoded, CorruptInputError(testCase.pos), err)
+					}
+					if string(got) != testCase.plain {
+						t.Errorf("size %d: decoded %q, expected %q, actual %q",
+							size, testCase.encoded, testCase.plain, got)
+					}
+				}
+			}
+		})
 	}
 }
 
