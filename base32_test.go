@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -92,10 +93,10 @@ func TestEncodedLen(t *testing.T) {
 		{6, 10},
 		{10, 16},
 		// n*8 overflows int, but the encoded length does not.
-		{maxInt/8 + 1, maxInt/8/5*8 + ((maxInt/8%5+1)*8+4)/5},
-		{maxInt / 8 * 5, maxInt - 7},
-		{maxInt/8*5 + 1, maxInt - 5},
-		{maxInt/8*5 + 4, maxInt},
+		{math.MaxInt/8 + 1, math.MaxInt/8/5*8 + ((math.MaxInt/8%5+1)*8+4)/5},
+		{math.MaxInt / 8 * 5, math.MaxInt - 7},
+		{math.MaxInt/8*5 + 1, math.MaxInt - 5},
+		{math.MaxInt/8*5 + 4, math.MaxInt},
 	} {
 		if got := enc.EncodedLen(tt.n); got != tt.want {
 			t.Errorf("EncodedLen(%d): got %d, want %d", tt.n, got, tt.want)
@@ -105,7 +106,7 @@ func TestEncodedLen(t *testing.T) {
 
 func TestEncodedLen_Overflow(t *testing.T) {
 	enc := NewEncoding()
-	for _, n := range []int{maxInt/8*5 + 5, maxInt} {
+	for _, n := range []int{math.MaxInt/8*5 + 5, math.MaxInt} {
 		func() {
 			defer func() {
 				const want = "encoded length overflows int"
@@ -289,9 +290,9 @@ func TestDecodedLen(t *testing.T) {
 		{10, 6},
 		{16, 10},
 		// n*5 overflows int, but the decoded length does not.
-		{maxInt/5 + 1, (maxInt/5+1)/8*5 + (maxInt/5+1)%8*5/8},
-		{maxInt - 7, maxInt / 8 * 5},
-		{maxInt, maxInt/8*5 + 4},
+		{math.MaxInt/5 + 1, (math.MaxInt/5+1)/8*5 + (math.MaxInt/5+1)%8*5/8},
+		{math.MaxInt - 7, math.MaxInt / 8 * 5},
+		{math.MaxInt, math.MaxInt/8*5 + 4},
 	} {
 		if got := enc.DecodedLen(tt.n); got != tt.want {
 			t.Errorf("DecodedLen(%d): got %d, want %d", tt.n, got, tt.want)
