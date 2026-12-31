@@ -36,7 +36,7 @@ func NewEncoding() *Encoding {
 			0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, /* 20-29 */
 			0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, /* 30-39 */
 			0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 1, /* 40-49 */
-			2, 3, 4, 5, 6, 7, 8, 9, 0, 0xFF, /* 50-59 */
+			2, 3, 4, 5, 6, 7, 8, 9, 0xFF, 0xFF, /* 50-59 */
 			0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 10, 11, 12, 13, 14, /* 60-69 */
 			15, 16, 17, 1, 18, 19, 1, 20, 21, 0, /* 70-79 */
 			22, 23, 24, 25, 26, 0xFF, 27, 28, 29, 30, /* 80-89 */
@@ -101,10 +101,7 @@ func (enc *Encoding) Encode(dst, src []byte) {
 		}
 
 		// Encode 5-bit blocks using the base32 alphabet
-		size := uint(len(dst))
-		if size >= 8 {
-			size = 8
-		}
+		size := uint(enc.EncodedLen(len(src)))
 		for i := uint(0); i < size; i++ {
 			dst[i] = enc.encode[(val>>(35-5*i))&31]
 		}
