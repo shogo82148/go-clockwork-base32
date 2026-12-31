@@ -61,6 +61,20 @@ func TestEncode(t *testing.T) {
 	}
 }
 
+// Encode must not write past EncodedLen(len(src)) bytes.
+func TestEncode_LargeBuffer(t *testing.T) {
+	enc := NewEncoding()
+	for _, testCase := range testCasesEncode {
+		dst := bytes.Repeat([]byte{'_'}, len(testCase.encoded)+16)
+		want := testCase.encoded + strings.Repeat("_", 16)
+		enc.Encode(dst, []byte(testCase.plain))
+		if string(dst) != want {
+			t.Errorf("encoded %q, expected %q, actual %q\n",
+				testCase.plain, want, dst)
+		}
+	}
+}
+
 func TestAppendEncode(t *testing.T) {
 	enc := NewEncoding()
 	for _, testCase := range testCasesEncode {
@@ -237,6 +251,12 @@ var testCasesDecodeError = []struct {
 	{"u", 0},
 	{"CSQG*", 4},
 	{"CSQPYRK*", 7},
+
+	// ':' and '/' are adjacent to the digits in ASCII, but not in the alphabet.
+	{"::", 0},
+	{"CSQG:", 4},
+	{"CSQPYRK:", 7},
+	{"//", 0},
 }
 
 func TestDecode_Error(t *testing.T) {
