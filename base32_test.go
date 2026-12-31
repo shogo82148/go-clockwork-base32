@@ -352,7 +352,7 @@ func TestDecoder_ShortReads(t *testing.T) {
 	for _, w := range readerWrappers {
 		t.Run(w.name, func(t *testing.T) {
 			for _, testCase := range testCases {
-				for _, size := range []int{1, 2, 4, 5, 6, 7, 11, 512, 4096} {
+				for _, size := range []int{1, 2, 4, 5, 6, 7, 11, 15, 512, 4096} {
 					r := NewDecoder(Base32, w.wrap(strings.NewReader(testCase.encoded)))
 					got, err := readAllSize(r, size)
 					if err != io.EOF {
