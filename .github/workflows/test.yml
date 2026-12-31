@@ -23,7 +23,6 @@ jobs:
           - "1.19"
           - "1.18"
           - "1.17"
-          - "1.16"
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -52,7 +51,7 @@ jobs:
       matrix:
         go:
           - "stable"
-          - "1.16"
+          - "1.17"
 
     steps:
       - uses: actions/checkout@v7.0.1
