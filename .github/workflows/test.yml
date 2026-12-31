@@ -42,6 +42,31 @@ jobs:
           flag-name: Go-${{ matrix.go }}
           parallel: true
 
+  # int is 32 bits wide on GOARCH=386, so this catches integer overflows
+  # that never happen on 64-bit platforms.
+  # The x86-64 runners can execute 386 binaries natively.
+  test-32bit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go:
+          - "stable"
+          - "1.16"
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Go ${{ matrix.go }}
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: test
+        run: |
+          go test -v ./...
+        env:
+          GOARCH: "386"
+
   # notifies that all test jobs are finished.
   finish:
     if: always()
