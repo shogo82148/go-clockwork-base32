@@ -6,6 +6,9 @@ import (
 	"strconv"
 )
 
+// maxInt is the same as math.MaxInt, which is not available in Go 1.16.
+const maxInt = int(^uint(0) >> 1)
+
 // Base32 is Clockwork Base32 encoding.
 var Base32 = NewEncoding()
 
@@ -126,8 +129,13 @@ func (enc *Encoding) EncodeToString(src []byte) string {
 
 // EncodedLen returns the length in bytes of the base32 encoding
 // of an input buffer of length n.
+// It panics if the encoded length overflows int,
+// which can happen only if n > [math.MaxInt]/8*5.
 func (enc *Encoding) EncodedLen(n int) int {
-	return (n*8 + 4) / 5
+	if n > maxInt/8*5+4 {
+		panic("encoded length overflows int")
+	}
+	return n/5*8 + (n%5*8+4)/5
 }
 
 type encoder struct {
@@ -336,7 +344,7 @@ func (enc *Encoding) DecodeString(s string) ([]byte, error) {
 // DecodedLen returns the maximum length in bytes of the decoded data
 // corresponding to n bytes of base32-encoded data.
 func (enc *Encoding) DecodedLen(n int) int {
-	return n * 5 / 8
+	return n/8*5 + n%8*5/8
 }
 
 type decoder struct {
